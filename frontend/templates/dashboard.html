@@ -1,0 +1,333 @@
+{% extends 'base.html' %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<h2>Dashboard</h2>
+{# The sky follows your latest reading, or the average AQI of all records if you have none yet #}
+{% set scene_aqi = mine[0].aqi if mine else (average|int if average is not none else 60) %}
+<div class="banner">
+  {% include '_scene.html' %}
+  <div class="banner-text">
+    {% if mine %}Your latest reading: <b>{{ mine[0].aqi }}</b> {{ mine[0].category }} in {{ mine[0].city }}
+    {% else %}No readings from you yet. The sky shows the average of all records: <b>{{ average if average is not none else '–' }}</b>{% endif %}
+  </div>
+</div>
+{% if problems %}
+<div class="alert alert-warning">Some data could not be read: {{ problems|join(' | ') }}. Run <code>python check_database.py</code> to see why.</div>
+{% endif %}
+
+<div class="row g-3 mb-4">
+  <div class="col-6 col-lg-3"><div class="card h-100"><div class="card-body">
+    <div class="text-muted">Your latest AQI</div>
+    {% if mine %}<div class="big" style="color:{{ mine[0].colour }}">{{ mine[0].aqi }}</div><div>{{ mine[0].category }} in {{ mine[0].city }}</div>
+    {% else %}<div class="big">–</div><div><a href="{{ url_for('add') }}">Add a reading</a></div>{% endif %}
+  </div></div></div>
+  <div class="col-6 col-lg-3"><div class="card h-100"><div class="card-body">
+    <div class="text-muted">Average AQI of all records</div>
+    <div class="big">{{ average if average is not none else '–' }}</div><div>from the daily table</div>
+  </div></div></div>
+  <div class="col-6 col-lg-3"><div class="card h-100"><div class="card-body">
+    <div class="text-muted">Records in the database</div>
+    <div class="big">{{ counts.aqi_daily_records }}</div>
+    <div>daily, plus {{ counts.air_quality_records }} pollutant and {{ counts.aqi_hourly_records }} hourly</div>
+  </div></div></div>
+  <div class="col-6 col-lg-3"><div class="card h-100"><div class="card-body">
+    <div class="text-muted">Readings you added</div>
+    <div class="big">{{ my_total }}</div><div><a href="{{ url_for('add') }}">Add a reading</a></div>
+  </div></div></div>
+</div>
+
+<div class="card mb-4"><div class="card-body">
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <h5 class="mb-0">Your recent readings</h5>
+    {% if mine %}
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <span class="small text-muted">Export all:</span>
+      <a class="btn btn-sm btn-outline-success" href="{{ url_for('download_all_csv') }}">CSV</a>
+      <a class="btn btn-sm btn-outline-danger" href="{{ url_for('download_all_pdf') }}">PDF</a>
+    </div>
+    {% endif %}
+  </div>
+  <div class="table-responsive"><table class="table align-middle mb-0">
+    <thead><tr><th>Date</th><th>City</th><th>AQI</th><th>Category</th><th>Main pollutant</th><th class="text-end">Actions</th></tr></thead>
+    <tbody>
+    {% for r in mine %}
+      <tr><td>{{ r.reading_date }}</td><td>{{ r.city }}</td><td><b>{{ r.aqi }}</b></td>
+          <td><span class="dot" style="background:{{ r.colour }}"></span>{{ r.category }}</td>
+          <td>{{ r.main_pollutant }}</td>
+          <td class="text-end text-nowrap">
+            <div class="action-group">
+              <a class="btn btn-sm btn-outline-primary" href="{{ url_for('result', reading_id=r.id) }}">View</a>
+              <div class="btn-group">
+                <button type="button" class="btn btn-sm btn-outline-success dropdown-toggle" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false">
+                  Download
+                </button>
+                <ul class="dropdown-menu dropdown-menu-end">
+                  <li><a class="dropdown-item" href="{{ url_for('download_reading_pdf', reading_id=r.id) }}">Download PDF (.pdf)</a></li>
+                  <li><a class="dropdown-item" href="{{ url_for('download_reading_csv', reading_id=r.id) }}">Download CSV (.csv)</a></li>
+                </ul>
+              </div>
+            </div>
+          </td></tr>
+    {% else %}
+      <tr><td colspan="6" class="text-center text-muted">No readings yet. <a href="{{ url_for('add') }}">Add your first reading.</a></td></tr>
+    {% endfor %}
+    </tbody></table></div>
+</div></div>
+
+<div class="card mb-4"><div class="card-body">
+  <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+    <div>
+      <h5 class="mb-1">Your manual readings graph</h5>
+      <p class="text-muted small mb-0">
+        Shows only the readings you added manually
+        (<strong id="manualChartCount">{{ chart_readings|length }}</strong>
+        {{ 'reading' if chart_readings|length == 1 else 'readings' }}).
+        Click any bar or slice to view details.
+      </p>
+    </div>
+    {% if chart_readings %}
+    <div class="btn-group btn-group-sm" role="group" aria-label="Chart type">
+      <button type="button" class="btn btn-outline-primary active" id="barChartBtn" onclick="setChartMode('bar')">Bar Graph</button>
+      <button type="button" class="btn btn-outline-primary" id="pieChartBtn" onclick="setChartMode('pie')">Pie Chart</button>
+    </div>
+    {% endif %}
+  </div>
+
+  {% if chart_readings %}
+    <div id="barChartPanel">
+      <div class="chart-scroll">
+        <svg id="manualBarSvg" class="chart-svg" role="img" aria-label="Bar graph of manually added AQI readings"></svg>
+      </div>
+    </div>
+    <div id="pieChartPanel" class="d-none">
+      <div class="pie-layout">
+        <div class="pie-svg-wrap">
+          <svg id="manualPieSvg" class="pie-svg" viewBox="0 0 280 280" role="img" aria-label="Pie chart of manually added AQI readings"></svg>
+        </div>
+        <div class="pie-legend" id="manualPieLegend"></div>
+      </div>
+    </div>
+    <div class="chart-tooltip d-none" id="chartTooltip"></div>
+  {% else %}
+    <div class="chart-empty">
+      No manual readings to plot yet. <a href="{{ url_for('add') }}">Add a reading</a> to generate your graph.
+    </div>
+  {% endif %}
+</div></div>
+
+<div class="card"><div class="card-body">
+  <h5>5 most polluted cities</h5>
+  <p class="text-muted">Average AQI of each city in the daily table.</p>
+  <div class="table-responsive"><table class="table mb-0">
+    <thead><tr><th>City</th><th>Average AQI</th><th>Category</th><th>Records</th></tr></thead>
+    <tbody>
+    {% for c in worst_cities %}
+      <tr><td>{{ c.city }}</td><td><b>{{ c.average }}</b></td><td><span class="dot" style="background:{{ c.colour }}"></span>{{ c.category }}</td><td>{{ c.records }}</td></tr>
+    {% else %}
+      <tr><td colspan="4" class="text-center text-muted">No city data found.</td></tr>
+    {% endfor %}
+    </tbody></table></div>
+</div></div>
+
+{% if chart_readings %}
+<script>
+const MANUAL_READINGS = {{ chart_readings|tojson }};
+const PIE_PALETTE = [
+  '#0b4f6c', '#198754', '#e67e22', '#2e86c1', '#c0392b',
+  '#8e44ad', '#16a085', '#d4ac0d', '#34495e', '#d35400',
+  '#1abc9c', '#9b59b6', '#2980b9', '#e74c3c', '#27ae60'
+];
+
+function svgEl(tag, attrs = {}) {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, String(v)));
+  return el;
+}
+
+function showTooltip(evt, item) {
+  const tip = document.getElementById('chartTooltip');
+  tip.innerHTML =
+    `<strong>${escapeHtml(item.city)}</strong> (${escapeHtml(item.date)})<br>` +
+    `AQI: <b>${item.aqi}</b> · <span class="dot" style="background:${item.colour}"></span>${escapeHtml(item.category)}<br>` +
+    `Main: ${escapeHtml(item.main_pollutant)}`;
+  tip.classList.remove('d-none');
+  positionTooltip(evt);
+}
+
+function positionTooltip(evt) {
+  const tip = document.getElementById('chartTooltip');
+  if (tip.classList.contains('d-none')) return;
+  const x = Math.min(window.innerWidth - 220, evt.clientX + 14);
+  const y = Math.max(12, evt.clientY - 14);
+  tip.style.left = x + 'px';
+  tip.style.top = y + 'px';
+}
+
+function hideTooltip() {
+  document.getElementById('chartTooltip').classList.add('d-none');
+}
+
+function escapeHtml(str) {
+  return String(str).replace(/[&<>"']/g, ch => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[ch]));
+}
+
+function renderBarChart() {
+  const svg = document.getElementById('manualBarSvg');
+  svg.innerHTML = '';
+  const n = MANUAL_READINGS.length;
+  const maxVal = Math.max(...MANUAL_READINGS.map(r => r.aqi), 0);
+  const ceiling = maxVal <= 100 ? 100 : maxVal <= 200 ? 200 : maxVal <= 300 ? 300 : maxVal <= 400 ? 400 : 500;
+  const ticks = [0, 50, 100, 200, 300, 400, 500].filter(t => t <= ceiling);
+
+  const margin = { top: 28, right: 24, bottom: 64, left: 46 };
+  const slotW = n <= 6 ? 98 : 82;
+  const innerW = Math.max(520, n * slotW);
+  const innerH = 220;
+  const totalW = margin.left + innerW + margin.right;
+  const totalH = margin.top + innerH + margin.bottom;
+
+  svg.setAttribute('viewBox', `0 0 ${totalW} ${totalH}`);
+  svg.style.minWidth = Math.min(totalW, 420) + 'px';
+  svg.style.width = totalW > 680 ? totalW + 'px' : '100%';
+
+  ticks.forEach(t => {
+    const y = margin.top + innerH - (t / ceiling) * innerH;
+    svg.appendChild(svgEl('line', {
+      x1: margin.left, x2: margin.left + innerW, y1: y, y2: y,
+      stroke: t === 0 ? '#6e8891' : '#d5e4e7',
+      'stroke-dasharray': t === 0 ? '' : '4 4',
+      'stroke-width': t === 0 ? 1.3 : 1
+    }));
+    const lbl = svgEl('text', {
+      x: margin.left - 8, y: y + 4, 'text-anchor': 'end',
+      fill: '#526a73', 'font-size': 11
+    });
+    lbl.textContent = t;
+    svg.appendChild(lbl);
+  });
+
+  const step = innerW / n;
+  const barW = Math.min(58, Math.max(24, step * 0.56));
+
+  MANUAL_READINGS.forEach((item, idx) => {
+    const cx = margin.left + step * idx + step / 2;
+    const h = Math.max(item.aqi > 0 ? 4 : 0, (Math.min(item.aqi, ceiling) / ceiling) * innerH);
+    const x = cx - barW / 2;
+    const y = margin.top + innerH - h;
+
+    const g = svgEl('g', { class: 'chart-bar', tabindex: 0 });
+    g.appendChild(svgEl('rect', {
+      x, y, width: barW, height: h, rx: 6, fill: item.colour
+    }));
+
+    const valText = svgEl('text', {
+      x: cx, y: y - 7, 'text-anchor': 'middle',
+      fill: '#10252d', 'font-size': 12, 'font-weight': 700
+    });
+    valText.textContent = item.aqi;
+    g.appendChild(valText);
+
+    const cityLabel = item.city.length > 12 ? item.city.slice(0, 11) + '…' : item.city;
+    const tCity = svgEl('text', {
+      x: cx, y: margin.top + innerH + 18, 'text-anchor': 'middle',
+      fill: '#10252d', 'font-size': 11, 'font-weight': 600
+    });
+    tCity.textContent = cityLabel;
+    g.appendChild(tCity);
+
+    const shortDate = item.date.length >= 10 ? item.date.slice(5) : item.date;
+    const tDate = svgEl('text', {
+      x: cx, y: margin.top + innerH + 34, 'text-anchor': 'middle',
+      fill: '#526a73', 'font-size': 10
+    });
+    tDate.textContent = shortDate;
+    g.appendChild(tDate);
+
+    g.addEventListener('mouseenter', e => showTooltip(e, item));
+    g.addEventListener('mousemove', positionTooltip);
+    g.addEventListener('mouseleave', hideTooltip);
+    g.addEventListener('click', () => { window.location.href = item.view_url; });
+    svg.appendChild(g);
+  });
+}
+
+function renderPieChart() {
+  const svg = document.getElementById('manualPieSvg');
+  const legend = document.getElementById('manualPieLegend');
+  svg.innerHTML = '';
+  legend.innerHTML = '';
+
+  const n = MANUAL_READINGS.length;
+  const total = MANUAL_READINGS.reduce((sum, r) => sum + Math.max(r.aqi, 0), 0);
+  const useEqual = total === 0;
+  const denom = useEqual ? n : total;
+  const cx = 140, cy = 140, radius = 112;
+
+  let startAngle = -Math.PI / 2;
+  MANUAL_READINGS.forEach((item, idx) => {
+    const val = useEqual ? 1 : Math.max(item.aqi, 0);
+    const sliceAngle = (val / denom) * Math.PI * 2;
+    const endAngle = startAngle + sliceAngle;
+    const fill = n === 1 ? item.colour : PIE_PALETTE[idx % PIE_PALETTE.length];
+    const pct = ((val / denom) * 100).toFixed(1);
+
+    let shape;
+    if (n === 1 || sliceAngle >= Math.PI * 2 - 0.0001) {
+      shape = svgEl('circle', { cx, cy, r: radius, fill, stroke: '#fff', 'stroke-width': 2, class: 'chart-slice' });
+    } else {
+      const x1 = cx + radius * Math.cos(startAngle);
+      const y1 = cy + radius * Math.sin(startAngle);
+      const x2 = cx + radius * Math.cos(endAngle);
+      const y2 = cy + radius * Math.sin(endAngle);
+      const largeArc = sliceAngle > Math.PI ? 1 : 0;
+      const d = `M ${cx} ${cy} L ${x1.toFixed(2)} ${y1.toFixed(2)} A ${radius} ${radius} 0 ${largeArc} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} Z`;
+      shape = svgEl('path', { d, fill, stroke: '#fff', 'stroke-width': 2, class: 'chart-slice' });
+    }
+
+    shape.addEventListener('mouseenter', e => showTooltip(e, item));
+    shape.addEventListener('mousemove', positionTooltip);
+    shape.addEventListener('mouseleave', hideTooltip);
+    shape.addEventListener('click', () => { window.location.href = item.view_url; });
+    svg.appendChild(shape);
+
+    if (sliceAngle >= 0.34) {
+      const mid = startAngle + sliceAngle / 2;
+      const tx = cx + (radius * 0.62) * Math.cos(mid);
+      const ty = cy + (radius * 0.62) * Math.sin(mid) + 4;
+      const lbl = svgEl('text', {
+        x: tx.toFixed(1), y: ty.toFixed(1), 'text-anchor': 'middle',
+        fill: '#fff', 'font-size': 11, 'font-weight': 700, 'pointer-events': 'none'
+      });
+      lbl.textContent = item.aqi;
+      svg.appendChild(lbl);
+    }
+
+    const row = document.createElement('a');
+    row.href = item.view_url;
+    row.className = 'pie-legend-item';
+    row.innerHTML =
+      `<span class="pie-swatch" style="background:${fill}"></span>` +
+      `<span class="pie-legend-main"><strong>${escapeHtml(item.city)}</strong> <small class="text-muted">(${escapeHtml(item.date)})</small></span>` +
+      `<span class="pie-legend-val"><b>${item.aqi}</b> <small class="text-muted">(${pct}%)</small></span>`;
+    legend.appendChild(row);
+
+    startAngle = endAngle;
+  });
+}
+
+function setChartMode(mode) {
+  const isBar = mode === 'bar';
+  document.getElementById('barChartPanel').classList.toggle('d-none', !isBar);
+  document.getElementById('pieChartPanel').classList.toggle('d-none', isBar);
+  document.getElementById('barChartBtn').classList.toggle('active', isBar);
+  document.getElementById('pieChartBtn').classList.toggle('active', !isBar);
+  hideTooltip();
+}
+
+renderBarChart();
+renderPieChart();
+</script>
+{% endif %}
+{% endblock %}

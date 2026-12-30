@@ -1,0 +1,227 @@
+{# Persistent vertical right-side project guide & evaluator reference panel (included on every page) #}
+<aside class="guide-sidebar" id="guideSidebar" aria-label="Project description and evaluator guide">
+  <div class="guide-header">
+    <div>
+      <div class="guide-title">Project Guide</div>
+      <div class="guide-subtitle">Evaluator &amp; Reference Panel</div>
+    </div>
+    <button type="button" class="guide-collapse-btn" id="guideCloseBtn" title="Hide side panel" aria-label="Hide project guide panel">&raquo;</button>
+  </div>
+
+  <div class="guide-page-hint">
+    <span class="guide-page-kicker">Current page</span>
+    <div class="guide-page-name">{{ page_title_hint }}</div>
+    <p class="mb-0">{{ page_desc_hint }}</p>
+  </div>
+
+  <div class="guide-tabs" role="tablist" aria-label="Guide sections">
+    <button type="button" class="guide-tab active" role="tab" aria-selected="true" data-guide-tab="about">About</button>
+    <button type="button" class="guide-tab" role="tab" aria-selected="false" data-guide-tab="components">Components</button>
+    <button type="button" class="guide-tab" role="tab" aria-selected="false" data-guide-tab="ranges">Ranges</button>
+  </div>
+
+  <div class="guide-body">
+    {# TAB 1: ABOUT THE PROJECT & AIR POLLUTION #}
+    <section class="guide-pane active" data-guide-pane="about" role="tabpanel">
+      <div class="guide-card">
+        <h6>What is this project?</h6>
+        <p class="mb-2"><strong>Air Quality Pollution Analytics MIS</strong> is a web-based Management Information System built with <strong>Flask</strong>, <strong>MySQL</strong>, and <strong>Bootstrap</strong>.</p>
+        <p class="mb-0">Users enter real or sample pollutant concentrations by hand. The system validates every input, computes the official <strong>CPCB AQI</strong> using fixed linear interpolation (no AI guessing), explains the math, and saves each record to MySQL.</p>
+      </div>
+
+      <div class="guide-card">
+        <h6>What is air pollution?</h6>
+        <p class="mb-2">Air pollution is the presence of harmful solid particles or gases in the air we breathe, damaging lungs, heart health, plants, and visibility.</p>
+        <div class="guide-chip-row">
+          <span class="guide-chip">Vehicles</span>
+          <span class="guide-chip">Industry</span>
+          <span class="guide-chip">Burning</span>
+          <span class="guide-chip">Dust</span>
+        </div>
+      </div>
+
+      <div class="guide-card">
+        <h6>How the project works</h6>
+        <ol class="guide-steps mb-0">
+          <li><strong>Register &amp; Login</strong><span>Hashed password + signed session cookie.</span></li>
+          <li><strong>Enter Reading</strong><span>City, date &amp; ≥3 pollutants (PM2.5 or PM10 required).</span></li>
+          <li><strong>CPCB Formula</strong><span>Each pollutant gets a sub-index; the highest is the AQI.</span></li>
+          <li><strong>Atomic Save</strong><span>Written to <code>readings</code> &amp; <code>aqi_daily_records</code> together.</span></li>
+        </ol>
+      </div>
+
+      <div class="guide-card">
+        <h6>System architecture</h6>
+        <ul class="guide-kv mb-0">
+          <li><span>Front end</span><strong>HTML5, CSS3, Bootstrap</strong></li>
+          <li><span>Back end</span><strong>Python Flask (<code>app.py</code>)</strong></li>
+          <li><span>Formula</span><strong><code>aqi.py</code> (CPCB method)</strong></li>
+          <li><span>Database</span><strong>MySQL (<code>air_quality_mis</code>)</strong></li>
+          <li><span>Tables</span><strong><code>users</code>, <code>readings</code> + 3 imported</strong></li>
+        </ul>
+      </div>
+
+      <div class="guide-card">
+        <h6>Evaluator Q&amp;A</h6>
+        <details class="guide-qa">
+          <summary>Why take the highest sub-index, not average?</summary>
+          <p>Even one severe pollutant makes the air unsafe. Averaging would hide a dangerous spike.</p>
+        </details>
+        <details class="guide-qa">
+          <summary>How is input kept safe from attacks?</summary>
+          <p>Validation runs in the browser and again on the server. Passwords use hashes and SQL uses <code>%s</code> placeholders to prevent SQL injection.</p>
+        </details>
+        <details class="guide-qa">
+          <summary>Why save to two MySQL tables?</summary>
+          <p><code>readings</code> stores every pollutant detail; <code>aqi_daily_records</code> feeds the dashboard analytics in the same transaction.</p>
+        </details>
+        <details class="guide-qa">
+          <summary>Where does the existing data come from?</summary>
+          <p>Imported Indian government open-data CSVs in MySQL, combined with manual entries added here.</p>
+        </details>
+      </div>
+    </section>
+
+    {# TAB 2: POLLUTANT COMPONENTS (PM2.5, PM10, NO2, SO2, CO, O3) #}
+    <section class="guide-pane" data-guide-pane="components" role="tabpanel">
+      <div class="guide-note mb-3">
+        Enter at least <strong>3 components</strong> on Add Reading, and always include <strong>PM2.5</strong> or <strong>PM10</strong>. Click any bar segment to inspect its band.
+      </div>
+      {% for p in guide_fields %}
+      <article class="pollutant-card">
+        <div class="pollutant-card-head">
+          <div>
+            <span class="pollutant-symbol">{{ p.name }}</span>
+            <span class="pollutant-fullname">{{ p.full_name }}</span>
+          </div>
+          <span class="pollutant-period">{{ p.period }}</span>
+        </div>
+        <div class="pollutant-range-line">
+          <span>Input range</span>
+          <strong>{{ p.range_label }}</strong>
+        </div>
+        {% if p.range_note %}
+        <div class="pollutant-footnote">{{ p.range_note }}</div>
+        {% endif %}
+        <p class="pollutant-desc">{{ p.what }}</p>
+        <div class="pollutant-meta">
+          <div><span>Sources:</span> {{ p.sources }}</div>
+          <div><span>Health:</span> {{ p.health }}</div>
+        </div>
+        <div class="mini-band-bar" aria-label="{{ p.name }} CPCB bands">
+          {% for b in p.bands %}
+          <span class="mini-band-seg" style="background:{{ b.colour }}" title="{{ b.category }}: {{ b.b_low }}–{{ b.b_high }} {{ p.unit_label }} (AQI {{ b.i_low }}–{{ b.i_high }})"></span>
+          {% endfor %}
+        </div>
+        <div class="mini-band-ends">
+          <span>Good: {{ p.bands[0].b_low }}–{{ p.bands[0].b_high }}</span>
+          <span>Severe: {{ p.bands[-1].b_low }}–{{ p.bands[-1].b_high }}</span>
+        </div>
+      </article>
+      {% endfor %}
+    </section>
+
+    {# TAB 3: AQI RANGES, FORMULA & CONSTANTS #}
+    <section class="guide-pane" data-guide-pane="ranges" role="tabpanel">
+      <div class="guide-card">
+        <h6>AQI scale (0 – 500)</h6>
+        <table class="guide-table mb-0">
+          <thead><tr><th>AQI</th><th>Category</th><th>Impact</th></tr></thead>
+          <tbody>
+          {% for row in guide_breakpoints %}
+            <tr>
+              <td class="text-nowrap">{{ row.i_low }}–{{ row.i_high }}</td>
+              <td class="text-nowrap"><span class="dot" style="background:{{ row.colour }}"></span><b>{{ row.category }}</b></td>
+              <td>{{ row.meaning }}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="guide-card">
+        <h6>CPCB formula</h6>
+        <div class="guide-formula-mini">
+          <div class="mb-1"><strong>I<sub>p</sub></strong> = <span class="frac"><span class="frac-top">I<sub>high</sub> − I<sub>low</sub></span><span class="frac-bot">B<sub>high</sub> − B<sub>low</sub></span></span> × (C<sub>p</sub> − B<sub>low</sub>) + I<sub>low</sub></div>
+          <div class="small text-muted"><strong>AQI</strong> = max(I<sub>1</sub>, I<sub>2</sub>, …, I<sub>n</sub>)</div>
+        </div>
+        <ul class="guide-kv small mt-2 mb-0">
+          <li><span>C<sub>p</sub></span><strong>Rounded input value</strong></li>
+          <li><span>B<sub>low</sub>, B<sub>high</sub></span><strong>Concentration band</strong></li>
+          <li><span>I<sub>low</sub>, I<sub>high</sub></span><strong>Index band (e.g. 51–100)</strong></li>
+        </ul>
+      </div>
+
+      <div class="guide-card">
+        <h6>Fixed constants</h6>
+        <ul class="guide-kv mb-0">
+          {% for c in guide_constants %}
+          <li><span>{{ c.label }}</span><strong>{{ c.value }}</strong></li>
+          {% endfor %}
+        </ul>
+      </div>
+
+      <div class="d-grid gap-2">
+        {% if g.user %}
+        <a class="btn btn-sm btn-success" href="{{ url_for('add') }}">Open Add Reading &amp; Live Formula</a>
+        {% else %}
+        <a class="btn btn-sm btn-success" href="{{ url_for('login') }}">Login to Try Manual Entry</a>
+        {% endif %}
+        <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('help_page') }}">Open Full Help Page</a>
+      </div>
+    </section>
+  </div>
+</aside>
+
+<button type="button" class="guide-reopen-btn" id="guideOpenBtn" title="Show Project Guide" aria-label="Show project guide panel">
+  Project Guide
+</button>
+
+<script>
+(function () {
+  const sidebar = document.getElementById('guideSidebar');
+  const openBtn = document.getElementById('guideOpenBtn');
+  const closeBtn = document.getElementById('guideCloseBtn');
+  const navToggle = document.getElementById('guideNavToggle');
+  const shell = document.getElementById('appShell');
+  const tabs = document.querySelectorAll('[data-guide-tab]');
+  const panes = document.querySelectorAll('[data-guide-pane]');
+
+  function setActiveTab(name) {
+    tabs.forEach(t => {
+      const on = t.dataset.guideTab === name;
+      t.classList.toggle('active', on);
+      t.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    panes.forEach(p => p.classList.toggle('active', p.dataset.guidePane === name));
+    try { localStorage.setItem('aq_guide_tab', name); } catch (e) {}
+  }
+
+  function setCollapsed(collapsed) {
+    shell.classList.toggle('guide-collapsed', collapsed);
+    if (navToggle) navToggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    try { localStorage.setItem('aq_guide_collapsed', collapsed ? '1' : '0'); } catch (e) {}
+  }
+
+  tabs.forEach(t => t.addEventListener('click', () => setActiveTab(t.dataset.guideTab)));
+  if (closeBtn) closeBtn.addEventListener('click', () => setCollapsed(true));
+  if (openBtn) openBtn.addEventListener('click', () => setCollapsed(false));
+  if (navToggle) navToggle.addEventListener('click', () => {
+    const isCollapsed = shell.classList.contains('guide-collapsed');
+    setCollapsed(!isCollapsed);
+    if (window.innerWidth < 992 && isCollapsed) {
+      sidebar.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  });
+
+  try {
+    const savedTab = localStorage.getItem('aq_guide_tab');
+    if (savedTab && document.querySelector('[data-guide-tab="' + savedTab + '"]')) {
+      setActiveTab(savedTab);
+    }
+    if (localStorage.getItem('aq_guide_collapsed') === '1' && window.innerWidth >= 992) {
+      setCollapsed(true);
+    }
+  } catch (e) {}
+})();
+</script>

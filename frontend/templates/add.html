@@ -1,0 +1,362 @@
+{% extends 'base.html' %}
+{% block title %}Add reading{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap align-items-end justify-content-between gap-2 mb-2">
+  <div>
+    <h2 class="mb-1">Add a reading</h2>
+    <p class="text-muted mb-0">Enter the city, date, and at least <strong>3 pollutant values</strong> (including <strong>PM2.5</strong> or <strong>PM10</strong>). Up to 3 digits and 2 decimals (0 – {{ guide_max_form }}).</p>
+  </div>
+</div>
+
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+  <span class="small fw-semibold text-muted">Try an example:</span>
+  <button type="button" class="btn btn-sm btn-outline-success" onclick="fill(18, 40, 22, 8, 0.6, 30)">Clean day</button>
+  <button type="button" class="btn btn-sm btn-ordinary-day" onclick="fill(75, 160, 60, 25, 1.8, 80)">Ordinary day</button>
+  <button type="button" class="btn btn-sm btn-outline-danger" onclick="fill(180, 320, 120, 60, 6.5, 130)">Heavy pollution day</button>
+  <button type="button" class="btn btn-sm btn-outline-secondary ms-auto" onclick="clearReadings()">Clear values</button>
+</div>
+
+<form method="post" class="card mb-4" id="readingForm"><div class="card-body row g-3">
+  <div class="col-md-6">
+    <label class="form-label fw-semibold" for="cityInput">City <span class="text-muted fw-normal">(letters only)</span></label>
+    <input class="form-control" id="cityInput" name="city" value="{{ form.city }}" required maxlength="50" pattern="[A-Za-z][A-Za-z .]+"
+           placeholder="e.g. Bengaluru" oninput="this.value = this.value.replace(/[^A-Za-z .]/g, '')">
+  </div>
+  <div class="col-md-6">
+    <label class="form-label fw-semibold" for="dateInput">Date</label>
+    <input class="form-control" id="dateInput" type="date" name="date" value="{{ form.date or today }}" max="{{ today }}" required>
+  </div>
+
+  {% for p in guide_fields %}
+  <div class="col-12 col-md-6">
+    <div class="pollutant-input-box" id="box-{{ p.field }}">
+      <div class="pollutant-label-row">
+        <label class="form-label mb-0 fw-semibold" for="{{ p.field }}">
+          {{ p.name }} <span class="text-muted fw-normal">({{ p.unit_label }})</span>
+        </label>
+        <span class="range-badge" title="Enter within {{ p.range_label }}{% if p.range_note %}. {{ p.range_note }}{% endif %}">
+          Range: {{ p.range_label }}
+        </span>
+      </div>
+      <div class="pollutant-sublabel">
+        <span>{{ p.full_name }} · {{ p.period }}</span>
+        {% if p.name in ('PM2.5', 'PM10') %}
+          <span class="req-tag">Key particle</span>
+        {% endif %}
+      </div>
+      <input class="form-control mt-1" id="{{ p.field }}" name="{{ p.field }}" value="{{ form.get(p.field, '') }}"
+             inputmode="decimal" pattern="\d{1,3}(\.\d{1,2})?" placeholder="{{ p.placeholder }}"
+             data-pollutant="{{ p.name }}" autocomplete="off"
+             oninput="sanitizeDecimal(this); updateLiveFormula();">
+      <div class="live-input-hint" id="hint-{{ p.field }}">
+        {% if p.range_note %}{{ p.range_note }}{% else %}{{ p.priority }}{% endif %}
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+
+  <div class="col-12">
+    <div class="readiness-bar" id="readinessBar">
+      <div class="d-flex flex-wrap align-items-center gap-3">
+        <span id="countStatus">Entered: <strong>0 / 3</strong> minimum</span>
+        <span id="particleStatus">PM2.5 or PM10: <strong>needed</strong></span>
+      </div>
+      <span class="readiness-pill" id="readinessPill">Enter 3+ values to calculate</span>
+    </div>
+  </div>
+
+  <div class="col-12 d-flex flex-wrap align-items-center gap-3">
+    <button class="btn btn-success btn-lg" type="submit">Calculate and save</button>
+    <span class="small text-muted">Formula and constant values used are recognized and updated live below.</span>
+  </div>
+</div></form>
+
+{# ==================== FORMULA RECOGNITION & CONSTANT VALUES ==================== #}
+<section class="card mb-4 formula-section" aria-labelledby="formulaHeading">
+  <div class="card-body">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+      <div>
+        <h4 class="mb-0" id="formulaHeading">Formula Recognized &amp; Live Calculation</h4>
+        <p class="text-muted small mb-0">Official CPCB (Central Pollution Control Board) linear interpolation method</p>
+      </div>
+      <span class="formula-mode-badge" id="formulaModeBadge">Showing worked example</span>
+    </div>
+
+    <div class="formula-box mb-3">
+      <div class="formula-main">
+        <span class="var-chip var-ip">I<sub>p</sub></span>
+        <span>=</span>
+        <span class="frac frac-lg">
+          <span class="frac-top"><span class="var-chip var-i">I<sub>high</sub></span> − <span class="var-chip var-i">I<sub>low</sub></span></span>
+          <span class="frac-bot"><span class="var-chip var-b">B<sub>high</sub></span> − <span class="var-chip var-b">B<sub>low</sub></span></span>
+        </span>
+        <span>×</span>
+        <span>( <span class="var-chip var-cp">C<sub>p</sub></span> − <span class="var-chip var-b">B<sub>low</sub></span> )</span>
+        <span>+</span>
+        <span class="var-chip var-i">I<sub>low</sub></span>
+      </div>
+      <div class="formula-final mt-2">
+        <strong>Overall AQI</strong> = max( I<sub>PM2.5</sub>, I<sub>PM10</sub>, I<sub>NO2</sub>, I<sub>SO2</sub>, I<sub>CO</sub>, I<sub>O3</sub> )
+      </div>
+    </div>
+
+    <div class="symbol-legend mb-3">
+      <div><span class="var-chip var-ip">I<sub>p</sub></span> Sub-index for pollutant <em>p</em></div>
+      <div><span class="var-chip var-cp">C<sub>p</sub></span> Rounded input value (CO → 0.1, others → whole number)</div>
+      <div><span class="var-chip var-b">B<sub>low</sub>, B<sub>high</sub></span> Breakpoint concentration constants of the matched band</div>
+      <div><span class="var-chip var-i">I<sub>low</sub>, I<sub>high</sub></span> AQI index constants of that band (e.g. 51 and 100)</div>
+    </div>
+
+    <div class="live-working-panel" id="liveWorkingPanel">
+      <div class="live-working-empty">
+        <div class="fw-semibold mb-1">Worked example (PM2.5 = 45 µg/m³):</div>
+        <div class="small">
+          45 falls in the <strong>Satisfactory</strong> band where constants are
+          <code>B_low = 31</code>, <code>B_high = 60</code>, <code>I_low = 51</code>, <code>I_high = 100</code>.
+        </div>
+        <div class="live-eq mt-1">
+          (100 − 51) ÷ (60 − 31) × (45 − 31) + 51 = 74.66 → rounded to <strong>75 (Satisfactory)</strong>
+        </div>
+        <div class="small text-muted mt-1">Start typing in the boxes above or click an example button to recognize the formula live.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="card mb-4" aria-labelledby="constantsHeading">
+  <div class="card-body">
+    <h4 class="mb-1" id="constantsHeading">Constant Values &amp; CPCB Breakpoint Table</h4>
+    <p class="text-muted small mb-3">These fixed constants are stored inside <code>backend/aqi.py</code> and stay identical for every calculation.</p>
+
+    <div class="row g-2 mb-4">
+      {% for c in guide_constants %}
+      <div class="col-6 col-md-4">
+        <div class="constant-card h-100">
+          <div class="constant-label">{{ c.label }}</div>
+          <div class="constant-value">{{ c.value }}</div>
+          <div class="constant-note">{{ c.note }}</div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+
+    <div class="table-responsive">
+      <table class="table table-sm table-bordered align-middle breakpoint-table mb-0" id="breakpointTable">
+        <thead>
+          <tr>
+            <th>Category</th>
+            <th>Index Constants<br><small class="fw-normal">(I<sub>low</sub> – I<sub>high</sub>)</small></th>
+            {% for p in guide_fields %}
+            <th>{{ p.name }}<br><small class="fw-normal">({{ p.unit_label }})</small></th>
+            {% endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in guide_breakpoints %}
+          <tr data-band-category="{{ row.category }}">
+            <td class="text-nowrap"><span class="dot" style="background:{{ row.colour }}"></span><b>{{ row.category }}</b></td>
+            <td class="text-nowrap fw-semibold">{{ row.i_low }} – {{ row.i_high }}</td>
+            {% for p in guide_fields %}
+            {% set br = row.ranges[p.name] %}
+            <td class="text-nowrap" data-cell="{{ p.name }}-{{ row.category }}">{{ br.b_low }} – {{ br.b_high }}</td>
+            {% endfor %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="small text-muted mt-2 mb-0">
+      Note: For <strong>SO2</strong>, the database column <code>DECIMAL(5,2)</code> limits form input to <strong>0 – 999.99</strong>, even though CPCB's Severe band extends to 2400. Any value above a pollutant's highest breakpoint is capped at <strong>AQI 500</strong>.
+    </p>
+  </div>
+</section>
+
+<script type="application/json" id="pollutant-data">{{ guide_fields | tojson }}</script>
+<script>
+  const POLLUTANTS = JSON.parse(document.getElementById('pollutant-data').textContent);
+  const MAX_FORM = {{ guide_max_form }};
+  const VALUE_RE = /^\d{1,3}(\.\d{1,2})?$/;
+
+  function sanitizeDecimal(el) {
+    let cleaned = el.value.replace(/[^0-9.]/g, '');
+    const parts = cleaned.split('.');
+    if (parts.length > 2) cleaned = parts[0] + '.' + parts.slice(1).join('');
+    if (parts[0].length > 3) cleaned = parts[0].slice(0, 3) + (parts[1] !== undefined ? '.' + parts[1] : '');
+    const parts2 = cleaned.split('.');
+    if (parts2.length === 2 && parts2[1].length > 2) cleaned = parts2[0] + '.' + parts2[1].slice(0, 2);
+    if (el.value !== cleaned) el.value = cleaned;
+  }
+
+  function computeSubIndex(p, rawValue) {
+    const isCo = p.name === 'CO';
+    const used = isCo ? Math.floor(rawValue * 10 + 0.5) / 10 : Math.floor(rawValue + 0.5);
+    let band = p.bands[p.bands.length - 1];
+    for (const candidate of p.bands) {
+      if (used <= candidate.b_high) {
+        band = candidate;
+        break;
+      }
+    }
+    const rawIdx = (band.i_high - band.i_low) / (band.b_high - band.b_low) * (used - band.b_low) + band.i_low;
+    const rounded = Math.floor(rawIdx + 0.5);
+    return {
+      pollutant: p,
+      value: rawValue,
+      used: used,
+      band: band,
+      rawIdx: rawIdx,
+      index: Math.min(500, rounded),
+      capped: rounded > 500,
+      aboveBreakpoint: used > band.b_high,
+    };
+  }
+
+  function escapeHtml(text) {
+    return String(text).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  function updateLiveFormula() {
+    // Clear previous table highlights
+    document.querySelectorAll('#breakpointTable td.active-cell, #breakpointTable tr.active-band')
+      .forEach(el => el.classList.remove('active-cell', 'active-band'));
+
+    const entries = [];
+    let hasParticle = false;
+    let hasInvalid = false;
+
+    for (const p of POLLUTANTS) {
+      const input = document.getElementById(p.field);
+      const hint = document.getElementById('hint-' + p.field);
+      const box = document.getElementById('box-' + p.field);
+      const text = input.value.trim();
+
+      box.classList.remove('has-valid', 'has-warning', 'has-error');
+
+      if (!text) {
+        hint.className = 'live-input-hint';
+        hint.textContent = p.range_note || p.priority;
+        continue;
+      }
+
+      if (!VALUE_RE.test(text) || Number(text) > MAX_FORM) {
+        hasInvalid = true;
+        box.classList.add('has-error');
+        hint.className = 'live-input-hint text-danger fw-semibold';
+        hint.textContent = 'Enter 0 – ' + MAX_FORM + ' with up to 2 decimals.';
+        continue;
+      }
+
+      const num = Number(text);
+      const res = computeSubIndex(p, num);
+      entries.push(res);
+      if (p.name === 'PM2.5' || p.name === 'PM10') hasParticle = true;
+
+      const cell = document.querySelector('[data-cell="' + p.name + '-' + res.band.category + '"]');
+      if (cell) cell.classList.add('active-cell');
+
+      if (res.aboveBreakpoint) {
+        box.classList.add('has-warning');
+        hint.className = 'live-input-hint text-warning-emphasis';
+        hint.innerHTML = '<span class="dot" style="background:' + res.band.colour + '"></span>' +
+          'Above CPCB max (' + res.band.b_high + ') · Capped at <strong>AQI ' + res.index + '</strong>';
+      } else {
+        box.classList.add('has-valid');
+        hint.className = 'live-input-hint';
+        hint.innerHTML = '<span class="dot" style="background:' + res.band.colour + '"></span>' +
+          '<strong>' + escapeHtml(res.band.category) + '</strong> (' + res.band.b_low + '–' + res.band.b_high + ') · ' +
+          'Sub-index = <strong>' + res.index + '</strong>';
+      }
+    }
+
+    // Update readiness bar
+    const countStatus = document.getElementById('countStatus');
+    const particleStatus = document.getElementById('particleStatus');
+    const pill = document.getElementById('readinessPill');
+    const bar = document.getElementById('readinessBar');
+
+    countStatus.innerHTML = 'Entered: <strong>' + entries.length + ' / 3</strong> minimum';
+    particleStatus.innerHTML = 'PM2.5 or PM10: <strong>' + (hasParticle ? 'included ✓' : 'needed') + '</strong>';
+
+    const ready = entries.length >= 3 && hasParticle && !hasInvalid;
+    bar.classList.toggle('is-ready', ready);
+    pill.textContent = ready
+      ? 'Ready to calculate & save'
+      : (hasInvalid ? 'Fix invalid input above' : 'Need ' + Math.max(0, 3 - entries.length) + ' more' + (hasParticle ? '' : ' (+ PM2.5/PM10)'));
+
+    // Update live formula panel
+    const panel = document.getElementById('liveWorkingPanel');
+    const badge = document.getElementById('formulaModeBadge');
+
+    if (entries.length === 0) {
+      badge.textContent = 'Showing worked example';
+      badge.classList.remove('is-live');
+      panel.innerHTML = `
+        <div class="live-working-empty">
+          <div class="fw-semibold mb-1">Worked example (PM2.5 = 45 µg/m³):</div>
+          <div class="small">45 falls in the <strong>Satisfactory</strong> band where constants are
+            <code>B_low = 31</code>, <code>B_high = 60</code>, <code>I_low = 51</code>, <code>I_high = 100</code>.</div>
+          <div class="live-eq mt-1">(100 − 51) ÷ (60 − 31) × (45 − 31) + 51 = 74.66 → rounded to <strong>75 (Satisfactory)</strong></div>
+          <div class="small text-muted mt-1">Start typing in the boxes above or click an example button to recognize the formula live.</div>
+        </div>`;
+      return;
+    }
+
+    entries.sort((a, b) => b.index - a.index);
+    const main = entries[0];
+    const mainRow = document.querySelector('#breakpointTable tr[data-band-category="' + main.band.category + '"]');
+    if (mainRow) mainRow.classList.add('active-band');
+
+    badge.textContent = ready ? 'Live preview · ready to save' : 'Live preview (incomplete)';
+    badge.classList.add('is-live');
+
+    let html = '<div class="live-working-list">';
+    for (const r of entries) {
+      const isMain = r === main;
+      const pName = r.pollutant.name;
+      const pUnit = r.pollutant.unit_label;
+      const pRound = r.pollutant.rounding;
+      html += `
+        <div class="live-eq-card ${isMain ? 'is-main' : ''}">
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
+            <div>
+              <strong>${escapeHtml(pName)}</strong>
+              <span class="small text-muted ms-1">input ${r.value} → C<sub>p</sub> = <b>${r.used}</b> ${escapeHtml(pUnit)}</span>
+              ${isMain ? '<span class="main-pill ms-1">Highest · decides AQI</span>' : ''}
+            </div>
+            <span class="small fw-semibold"><span class="dot" style="background:${r.band.colour}"></span>${escapeHtml(r.band.category)} (${r.band.b_low}–${r.band.b_high})</span>
+          </div>
+          <div class="live-eq">
+            (<span class="val-i">${r.band.i_high}</span> − <span class="val-i">${r.band.i_low}</span>)
+            ÷ (<span class="val-b">${r.band.b_high}</span> − <span class="val-b">${r.band.b_low}</span>)
+            × (<span class="val-cp">${r.used}</span> − <span class="val-b">${r.band.b_low}</span>)
+            + <span class="val-i">${r.band.i_low}</span>
+            = ${r.rawIdx.toFixed(2)} → <strong style="color:${r.band.colour}">${r.index}</strong>${r.capped ? ' <span class="small text-warning-emphasis">(capped at 500)</span>' : ''}
+          </div>
+          <div class="small text-muted mt-1">
+            Constants: I<sub>low</sub>=${r.band.i_low}, I<sub>high</sub>=${r.band.i_high}, B<sub>low</sub>=${r.band.b_low}, B<sub>high</sub>=${r.band.b_high} · Rounding: ${escapeHtml(pRound)}
+          </div>
+        </div>`;
+    }
+    html += '</div>';
+    html += `<div class="live-summary-bar mt-2" style="border-left-color:${main.band.colour}">
+      <span><strong>Recognized AQI (preview):</strong> <b style="color:${main.band.colour};font-size:1.2rem">${main.index}</b> · ${escapeHtml(main.band.category)} (main: <b>${escapeHtml(main.pollutant.name)}</b>)</span>
+      <span class="small text-muted">${ready ? 'Click "Calculate and save" above to store in MySQL.' : 'Add ' + Math.max(0, 3 - entries.length) + ' more pollutant(s)' + (hasParticle ? '' : ' incl. PM2.5/PM10') + ' to save.'}</span>
+    </div>`;
+    panel.innerHTML = html;
+  }
+
+  // The example buttons only fill the boxes. Nothing is saved until you press Calculate and save.
+  function fill(pm25, pm10, no2, so2, co, o3) {
+    const values = {pm25, pm10, no2, so2, co, o3};
+    for (const id in values) document.getElementById(id).value = values[id];
+    updateLiveFormula();
+  }
+
+  function clearReadings() {
+    for (const p of POLLUTANTS) document.getElementById(p.field).value = '';
+    updateLiveFormula();
+  }
+
+  updateLiveFormula();
+</script>
+{% endblock %}

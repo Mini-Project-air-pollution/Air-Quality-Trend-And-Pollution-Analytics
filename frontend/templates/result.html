@@ -1,0 +1,97 @@
+{% extends 'base.html' %}
+{% block title %}Result{% endblock %}
+{% block content %}
+<h2>Result for {{ row.city }} on {{ row.reading_date }}</h2>
+<div class="alert alert-success">Saved in the database (<code>readings</code> table, and <code>aqi_daily_records</code> which now has {{ total }} rows). It is now on your dashboard.</div>
+
+<div class="banner">
+  {% set scene_aqi = result.aqi %}{% include '_scene.html' %}
+  <div class="banner-text"><b style="color:{{ result.colour }}">{{ result.aqi }}</b> {{ result.category }}</div>
+</div>
+
+<div class="card result-box mb-4" style="border-color:{{ result.colour }}"><div class="card-body">
+  <div class="text-muted">Air Quality Index</div>
+  <div class="big" style="color:{{ result.colour }}">{{ result.aqi }} &nbsp;{{ result.category }}</div>
+  <p class="mt-2 mb-1"><b>Main pollutant:</b> {{ result.main }} (the highest sub-index decides the AQI)</p>
+  <p class="mb-0"><b>What to do:</b> {{ result.advice }}</p>
+</div></div>
+
+<div class="card mb-4"><div class="card-body">
+  <h5>Each pollutant &amp; range used</h5>
+  <div class="table-responsive"><table class="table align-middle mb-0">
+    <thead>
+      <tr>
+        <th>Pollutant</th>
+        <th>Entered</th>
+        <th>C<sub>p</sub> (rounded)</th>
+        <th>Valid range</th>
+        <th>Band used (B<sub>low</sub>–B<sub>high</sub>)</th>
+        <th class="text-nowrap">Sub-index</th>
+        <th>Category</th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for r in result.rows %}
+      <tr class="{% if r.pollutant == result.main %}table-active{% endif %}">
+        <td><b>{{ r.pollutant }}</b><br><small class="text-muted">{{ r.period }}</small></td>
+        <td class="text-nowrap">{{ r.value }} {{ r.unit_label }}</td>
+        <td><b>{{ r.used }}</b></td>
+        <td class="text-nowrap small">{{ r.range_label }}</td>
+        <td class="text-nowrap">{{ r.b_low }} – {{ r.b_high }}</td>
+        <td class="text-nowrap"><b>{{ r.index }}</b>{% if r.capped %} <small class="text-warning-emphasis">(cap)</small>{% endif %}</td>
+        <td class="text-nowrap"><span class="dot" style="background:{{ r.colour }}"></span>{{ r.category }}</td>
+      </tr>
+    {% endfor %}
+    </tbody></table></div>
+</div></div>
+
+<div class="card mb-4"><div class="card-body">
+  <h5>How it was calculated (formula &amp; constants)</h5>
+  <div class="formula-box mb-3">
+    <div class="formula-main">
+      <span class="var-chip var-ip">I<sub>p</sub></span>
+      <span>=</span>
+      <span class="frac frac-lg">
+        <span class="frac-top"><span class="var-chip var-i">I<sub>high</sub></span> − <span class="var-chip var-i">I<sub>low</sub></span></span>
+        <span class="frac-bot"><span class="var-chip var-b">B<sub>high</sub></span> − <span class="var-chip var-b">B<sub>low</sub></span></span>
+      </span>
+      <span>×</span>
+      <span>( <span class="var-chip var-cp">C<sub>p</sub></span> − <span class="var-chip var-b">B<sub>low</sub></span> )</span>
+      <span>+</span>
+      <span class="var-chip var-i">I<sub>low</sub></span>
+    </div>
+  </div>
+  <div class="live-working-list">
+    {% for r in result.rows %}
+    <div class="live-eq-card {% if r.pollutant == result.main %}is-main{% endif %}">
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
+        <div>
+          <strong>{{ r.pollutant }}</strong>
+          {% if r.pollutant == result.main %}<span class="main-pill ms-1">Highest · decides AQI</span>{% endif %}
+        </div>
+        <span class="small text-muted">Rounding: {{ r.rounding_rule }}</span>
+      </div>
+      <div class="live-eq">
+        (<span class="val-i">{{ r.i_high }}</span> − <span class="val-i">{{ r.i_low }}</span>)
+        ÷ (<span class="val-b">{{ r.b_high }}</span> − <span class="val-b">{{ r.b_low }}</span>)
+        × (<span class="val-cp">{{ r.used }}</span> − <span class="val-b">{{ r.b_low }}</span>)
+        + <span class="val-i">{{ r.i_low }}</span>
+        = {{ r.raw_index }} → <strong style="color:{{ r.colour }}">{{ r.index }}</strong>
+        {% if r.capped %}<span class="small text-warning-emphasis">(capped at 500)</span>{% endif %}
+      </div>
+      <div class="small text-muted mt-1">
+        Constants used: I<sub>low</sub>={{ r.i_low }}, I<sub>high</sub>={{ r.i_high }}, B<sub>low</sub>={{ r.b_low }}, B<sub>high</sub>={{ r.b_high }}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  <p class="mt-3 mb-0"><b>Final AQI = max(sub-indices) = {{ result.aqi }} ({{ result.main }})</b> — One bad pollutant is enough to make the air unhealthy, so the highest value is used instead of an average.</p>
+</div></div>
+
+<div class="d-flex flex-wrap gap-2">
+  <a class="btn btn-success" href="{{ url_for('add') }}">Add another reading</a>
+  <a class="btn btn-outline-success" href="{{ url_for('dashboard') }}">Go to dashboard</a>
+  <a class="btn btn-outline-danger" href="{{ url_for('download_reading_pdf', reading_id=row.id) }}">Download PDF</a>
+  <a class="btn btn-outline-primary" href="{{ url_for('download_reading_csv', reading_id=row.id) }}">Download CSV</a>
+</div>
+{% endblock %}

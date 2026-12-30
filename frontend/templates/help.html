@@ -1,0 +1,59 @@
+{% extends 'base.html' %}
+{% block title %}Help{% endblock %}
+{% block content %}
+<h2>Help</h2>
+<div class="card mb-4"><div class="card-body">
+  <h5>How to use</h5>
+  <ol class="mb-0">
+    <li>Register and log in.</li>
+    <li>Open <b>Add reading</b>, type the city, date and at least 3 pollutant values, and press Calculate and save.</li>
+    <li>Read the result, then open the <b>Dashboard</b> to see it with the other records.</li>
+  </ol>
+</div></div>
+<div class="card mb-4"><div class="card-body">
+  <h5>What the AQI means</h5>
+  <table class="table mb-0"><thead><tr><th>AQI</th><th>Category</th><th>Health meaning</th></tr></thead><tbody>
+  {% for highest, name, colour in categories %}
+    <tr><td>up to {{ highest }}</td><td><span class="dot" style="background:{{ colour }}"></span>{{ name }}</td><td>{{ guide_category_meanings[name] }}</td></tr>
+  {% endfor %}
+  </tbody></table>
+</div></div>
+<div class="card mb-4"><div class="card-body">
+  <h5>Example of the calculation</h5>
+  <p class="mb-1">PM2.5 = 45 falls in the band 31 to 60, which is index 51 to 100.</p>
+  <p class="mb-1">Sub-index = (100 − 51) ÷ (60 − 31) × (45 − 31) + 51 = 74.66, rounded to 75.</p>
+  <p class="mb-0">AQI is the largest sub-index among all the pollutants entered.</p>
+</div></div>
+<div class="card mb-4"><div class="card-body">
+  <h5>Pollutant ranges &amp; breakpoint constants</h5>
+  <div class="table-responsive">
+    <table class="table table-sm table-bordered align-middle breakpoint-table mb-0">
+      <thead>
+        <tr>
+          <th>Category</th>
+          <th>I<sub>low</sub> – I<sub>high</sub></th>
+          {% for p in guide_fields %}
+          <th>{{ p.name }}<br><small class="fw-normal">({{ p.unit_label }})</small></th>
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in guide_breakpoints %}
+        <tr>
+          <td class="text-nowrap"><span class="dot" style="background:{{ row.colour }}"></span><b>{{ row.category }}</b></td>
+          <td class="text-nowrap">{{ row.i_low }} – {{ row.i_high }}</td>
+          {% for p in guide_fields %}
+          {% set br = row.ranges[p.name] %}
+          <td class="text-nowrap">{{ br.b_low }} – {{ br.b_high }}</td>
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div></div>
+<div class="card"><div class="card-body">
+  <h5>Please note</h5>
+  <p class="mb-0">The AQI is worked out from the values you type, using the CPCB breakpoints. It is not an official CPCB reading. Enter averages for the right period (24 hours, or 8 hours for CO and O3), not a single instant reading.</p>
+</div></div>
+{% endblock %}
